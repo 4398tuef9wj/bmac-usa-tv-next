@@ -1,0 +1,114 @@
+import http from "node:http";
+import { config } from "./config.js";
+import { key } from "./channels.js";
+import { label } from "./rank.js";
+
+const escape = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+export function createApp(state) {
+  const { health } = state;
+
+  const visible = (channel) => health.working(channel).length > 0 || (!health.swept.has(channel.id) && channel.candidates.length > 0);
+
+  async function streams(channel) {
+    return (await health.live(channel)).map(({ candidate, health: h }, i) => ({
+      name: i === 0 ? "⭐ Best Stream" : `Backup ${i}`,
+      description: label(candidate, h),
+      url: candidate.url,
+      behaviorHints: { notWebReady: true },
+    }));
+  }
+
+  const preview = (c) => ({
+    id: c.id, type: "tv", name: c.name, genres: [c.genre], posterShape: "square",
+    logo: c.logo, poster: c.poster || c.logo, background: c.background,
+    description: `${c.genre} · Live TV`,
+  });
+
+  const channels = () => [...state.channels.values()];
+
+  function manifest() {
+    const genres = [...new Set(channels().filter(visible).map((c) => c.genre))];
+    return {
+      id: "community.usa-tv-next.best-stream",
+      version: "1.0.0",
+      name: "USA TV Next (Best Stream)",
+      description: "Live US TV in English. Links are tested on your own server and dead ones are hidden.",
+      logo: "https://raw.githubusercontent.com/yowmamasita/usa-tv-next/main/public/logo.png",
+      resources: ["catalog", "meta", "stream"], types: ["tv"], idPrefixes: ["ustv-"],
+      catalogs: [{
+        type: "tv", id: "usa-tv", name: "USA TV",
+        extra: [{ name: "genre", isRequired: false, options: genres }, { name: "search", isRequired: false }, { name: "skip", isRequired: false }],
+      }],
+    };
+  }
+
+  function catalog(extra) {
+    let list = channels().filter(visible);
+    if (extra.genre) list = list.filter((c) => c.genre === extra.genre);
+    if (extra.search) {
+      const wanted = key(extra.search);
+      list = wanted ? list.filter((c) => key(c.name).includes(wanted)) : [];
+    }
+    const skip = Math.max(0, parseInt(extra.skip, 10) || 0);
+    return { metas: list.slice(skip, skip + 200).map((c) => preview(c)) };
+  }
+
+  function page() {
+    const rows = channels().filter(visible).map((c) => {
+      const best = health.working(c)[0];
+      return `<li><a href="/best/${escape(c.id)}">${escape(c.name)}</a> <small>${escape(best ? label(best.candidate, best.health) : "checked when opened")}</small></li>`;
+    });
+    return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>USA TV Next</title>
+<style>body{font:17px/1.5 system-ui;max-width:42rem;margin:2rem auto;padding:0 1rem;background:#14161a;color:#eee}a{color:#8cc4ff}small{color:#aaa;display:block}li{margin:.5rem 0}</style>
+<h1>USA TV Next</h1><p>${rows.length} channels are available. Tap one to open its best working stream.</p>
+<p>Add to Nuvio or Stremio: this address followed by <code>/manifest.json</code></p><ul>${rows.join("")}</ul></html>`;
+  }
+
+  const find = (id) => state.channels.get(id);
+
+  async function route(url) {
+    const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+    const last = parts.length ? parts.length - 1 : 0;
+    const file = (parts[last] ?? "").replace(/\.json$/, "");
+    if (!parts.length) return { html: page() };
+    if (url.pathname === "/manifest.json") return { json: manifest(), age: 300 };
+    if (url.pathname === "/health") {
+      const list = channels();
+      return { json: { ok: list.length > 0, channels: list.length, playing: list.filter((c) => health.working(c).length).length, tested: health.swept.size, updated: state.updated } };
+    }
+    if (parts[0] === "catalog" && parts[1] === "tv" && parts[2]?.replace(/\.json$/, "") === "usa-tv") {
+      // Split the raw path: a decoded value may itself contain "&".
+      const raw = url.pathname.split("/").filter(Boolean)[3]?.replace(/\.json$/, "") ?? "";
+      return { json: catalog(Object.fromEntries(new URLSearchParams(raw.replace(/\+/g, "%2B")))), age: 300 };
+    }
+    if (parts[0] === "meta" && parts[1] === "tv" && find(file)) return { json: { meta: preview(find(file)) }, age: 300 };
+    if (parts[0] === "stream" && parts[1] === "tv") return { json: { streams: find(file) ? await streams(find(file)) : [] } };
+    if (parts[0] === "best" && find(parts[1])) {
+      const [best] = await streams(find(parts[1]));
+      return best ? { location: best.url } : { status: 503, json: { error: "No working stream right now" } };
+    }
+    return { status: 404, json: { error: "Not found" } };
+  }
+
+  return http.createServer(async (req, res) => {
+    res.setHeader("access-control-allow-origin", "*");
+    res.setHeader("access-control-allow-headers", "*");
+    res.setHeader("x-content-type-options", "nosniff");
+    if (req.method === "OPTIONS") return res.writeHead(204).end();
+    if (req.method !== "GET" && req.method !== "HEAD") return res.writeHead(405).end();
+    try {
+      const out = await route(new URL(req.url, "http://localhost"));
+      if (out.location) return res.writeHead(302, { location: out.location, "cache-control": "no-store" }).end();
+      res.writeHead(out.status ?? 200, {
+        "content-type": out.html ? "text/html; charset=utf-8" : "application/json; charset=utf-8",
+        "cache-control": out.age ? `max-age=${out.age}` : "no-store",
+      });
+      res.end(req.method === "HEAD" ? undefined : out.html ?? JSON.stringify(out.json));
+    } catch (error) {
+      const bad = error instanceof URIError || error.code === "ERR_INVALID_URL";
+      if (!bad) console.error("request failed:", error.message);
+      res.writeHead(bad ? 400 : 500, { "content-type": "application/json" }).end(JSON.stringify({ error: bad ? "Bad request" : "Something went wrong" }));
+    }
+  });
+}

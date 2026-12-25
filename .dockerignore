@@ -1,0 +1,6 @@
+*
+!catalog
+!stream
+!server/package.json
+!server/src
+!server/fixes.json

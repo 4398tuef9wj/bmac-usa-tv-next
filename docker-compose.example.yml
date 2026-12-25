@@ -1,0 +1,19 @@
+services:
+  usa-tv-next:
+    build: .
+    container_name: usa-tv-next
+    restart: unless-stopped
+    init: true
+    read_only: true
+    ports: ["7010:7010"]
+    volumes: ["data:/data"]
+    # environment:
+    #   HIDDEN_GENRES: "Latino"          # comma-separated; empty shows everything
+    #   HIDDEN_CHANNELS: "QVC"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+volumes:
+  data:
