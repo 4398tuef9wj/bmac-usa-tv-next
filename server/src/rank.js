@@ -11,7 +11,7 @@ export function score(candidate, health) {
   // The right station matters more than a sharper picture.
   if (candidate.verified) points += 300;
   // Free TV services carry spin-offs under the same name ("Bravo Vault", "CNN Originals").
-  if (candidate.national && !FREE_TV.test(candidate.url)) points += 400;
+  if (isMain(candidate)) points += 400;
   // The first audio track is what most players start with.
   if (health.audio?.[0] === "en") points += 120;
   else if (health.audio?.length) points -= 100;
@@ -31,12 +31,15 @@ export function bucket(height) {
   return [2160, 1440, 1080, 720, 576, 540, 480].find((h) => (height ?? 0) >= h * 0.93) ?? 0;
 }
 
-export function label(candidate, health) {
+export const isMain = (candidate) => Boolean(candidate.national) && !FREE_TV.test(candidate.url);
+
+export function label(candidate, health, { localNews = false } = {}) {
   const parts = [`${bucket(health.height) || health.height}p`];
   if (health.audio?.[0] === "en") parts.push("English");
   else if (health.audio?.includes("en")) parts.push("Choose English audio");
   if (!health.audio?.length && !candidate.verified) parts.push("Language not confirmed");
-  if (candidate.national && !FREE_TV.test(candidate.url)) parts.push("Main channel");
+  if (isMain(candidate)) parts.push("Main channel");
+  else if (localNews) parts.push("Local news");
   else parts.push(candidate.verified ? "US station" : "Station not confirmed");
   return parts.join(" · ");
 }

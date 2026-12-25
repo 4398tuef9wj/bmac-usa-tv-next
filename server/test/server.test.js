@@ -7,7 +7,7 @@ import { assertPublic, isPrivateAddress } from "../src/net.js";
 import { parseMaster, parseMedia } from "../src/hls.js";
 import { add, key, loadChannels, nationalFeed, parsePlaylist } from "../src/channels.js";
 import { label, score, speaksEnglish } from "../src/rank.js";
-import { normalizeLanguage } from "../src/probe.js";
+import { changed, normalizeLanguage } from "../src/probe.js";
 import { Health } from "../src/health.js";
 import { createApp } from "../src/app.js";
 
@@ -122,6 +122,30 @@ test("a dead channel is not searched again for every request", async () => {
   await Promise.all([health.live(c), health.live(c)]);
   await health.live(c);
   assert.equal(calls, 1);
+});
+
+test("a stuck picture is hidden, even when it is the only link", async () => {
+  assert.equal(changed(Buffer.alloc(100, 10), Buffer.alloc(100, 15)), 0);
+  assert.equal(changed(Buffer.alloc(100, 10), Buffer.alloc(100, 90)), 1);
+  const health = new Health({ file: await tmp(), probeFn: async (u) => ({ ...good, still: u.includes("wait") }) });
+  const c = chan([cand("https://wait"), cand("https://moving", { order: 1 })]);
+  await health.sweepChannel(c);
+  assert.deepEqual(health.working(c).map((w) => w.candidate.url), ["https://moving"]);
+  assert.equal(health.working(chan([cand("https://wait")])).length, 0);
+});
+
+test("networks with only local feeds say so", async (t) => {
+  const health = new Health({ file: await tmp() });
+  const c = chan([cand("https://x.amagi.tv/1.m3u8")], { name: "ABC", genre: "Local", localNews: true });
+  health.results.set(c.candidates[0].url, { ...good, ok: true, at: Date.now() });
+  const app = createApp({ channels: new Map([[c.id, c]]), health }).listen(0);
+  t.after(() => app.close());
+  const j = async (p) => (await fetch(`http://127.0.0.1:${app.address().port}${p}`)).json();
+  assert.equal((await j("/catalog/tv/usa-tv.json")).metas[0].name, "ABC (Local News)");
+  assert.match((await j("/stream/tv/ustv-1.json")).streams[0].description, /Local news$/);
+  c.candidates[0] = cand("https://real.test/abc.m3u8", { national: true });
+  health.results.set("https://real.test/abc.m3u8", { ...good, ok: true, at: Date.now() });
+  assert.equal((await j("/catalog/tv/usa-tv.json")).metas[0].name, "ABC");
 });
 
 test("two viewers share one test", async () => {

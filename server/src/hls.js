@@ -93,9 +93,17 @@ export async function checkLive(url, { timeout = 6000, sample = 0 } = {}) {
   if (segment.body.length < 500) throw new Error("empty video segment");
   if (/^\s*(?:<!doctype|<html|\{)/i.test(segment.body.subarray(0, 40).toString("latin1"))) throw new Error("segment is a web page");
   let clip;
+  let earlier;
   if (sample) {
-    clip = last.key ? await decrypt(segment.body, last, { timeout }) : segment.body;
-    if (media.map) clip = Buffer.concat([(await get(media.map, { timeout })).body, clip]);
+    const map = media.map ? (await get(media.map, { timeout })).body : Buffer.alloc(0);
+    const playable = async (body, part) => Buffer.concat([map, part.key ? await decrypt(body, part, { timeout }) : body]);
+    clip = await playable(segment.body, last);
+    // The oldest piece still offered, to compare pictures some seconds apart.
+    const first = media.segments[0];
+    const gap = media.segments.slice(0, -1).reduce((sum, part) => sum + part.duration, 0);
+    if (gap >= 8) {
+      earlier = await get(first.url, { timeout, limit: 500_000, partial: true }).then((r) => playable(r.body, first)).catch(() => undefined);
+    }
   }
-  return { type: "hls", height, audio, cors, ms, clip };
+  return { type: "hls", height, audio, cors, ms, clip, earlier };
 }

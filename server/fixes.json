@@ -1,5 +1,5 @@
 {
-  "about": "Checked on screen on 2026-12-25. blocked: wrong or empty feeds, by channel. added: channels the original list lacks.",
+  "about": "Checked on screen on 2026-12-25. blocked: wrong or empty feeds, by channel. added: channels the original list lacks. localNews: networks whose free feeds are a local station's news stream, not the network.",
   "blocked": {
     "FS2": [
       "http://23.237.104.27:8080/USA_FS1/index.m3u8"
@@ -14,6 +14,12 @@
       "http://23.237.104.106:8080/USA_GOLTV/index.m3u8"
     ]
   },
+  "localNews": [
+    "ABC",
+    "CBS",
+    "NBC",
+    "Fox"
+  ],
   "added": [
     {
       "name": "CBS News 24/7",

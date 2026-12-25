@@ -11,6 +11,8 @@ links refreshed about once a day. This fork adds a small server that tests the l
 - **English only.** Links labelled as another language are left out, and so is the Latino category (you can turn it back on).
 - **The real channel first.** Free spin-offs that share a name, such as "CNN Originals", become backups.
 - **More channels.** Gaps are filled from the public [iptv-org](https://github.com/iptv-org/iptv) list.
+- **Stuck pictures are hidden,** such as "please wait" cards and frozen frames. They are tested again every 30 minutes.
+- **Local news is labelled.** ABC, CBS, NBC and Fox say "(Local News)" when only a local station's news stream works.
 - **Goodbye screens are skipped.** Retired Pluto TV links play an endless "it's over" clip that looks like a healthy stream.
 - **Links can be copied.** They point straight at the source and need no special headers, so they can be pasted into apps such as Web Video Caster.
 

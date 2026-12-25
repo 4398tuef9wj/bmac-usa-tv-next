@@ -92,6 +92,8 @@ export async function loadChannels({ upstream = Boolean(config.upstream) } = {})
     channels.set(id, { id, name, genre, candidates: [] });
   }
 
+  for (const channel of channels.values()) channel.localNews = fixes.localNews.includes(channel.name);
+
   const byName = new Map([...channels.values()].map((c) => [key(c.name), c]));
   for (const url of config.playlists) {
     try {

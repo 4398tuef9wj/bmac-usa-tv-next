@@ -1,7 +1,7 @@
 import http from "node:http";
 import { config } from "./config.js";
 import { key } from "./channels.js";
-import { label } from "./rank.js";
+import { isMain, label } from "./rank.js";
 
 const escape = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -13,14 +13,17 @@ export function createApp(state) {
   async function streams(channel) {
     return (await health.live(channel)).map(({ candidate, health: h }, i) => ({
       name: i === 0 ? "⭐ Best Stream" : `Backup ${i}`,
-      description: label(candidate, h),
+      description: label(candidate, h, channel),
       url: candidate.url,
       behaviorHints: { notWebReady: true },
     }));
   }
 
+  // "ABC (Local News)" until a feed of the network itself works.
+  const title = (c) => (c.localNews && !health.working(c).some((w) => isMain(w.candidate)) ? `${c.name} (Local News)` : c.name);
+
   const preview = (c) => ({
-    id: c.id, type: "tv", name: c.name, genres: [c.genre], posterShape: "square",
+    id: c.id, type: "tv", name: title(c), genres: [c.genre], posterShape: "square",
     logo: c.logo, poster: c.poster || c.logo, background: c.background,
     description: `${c.genre} · Live TV`,
   });
@@ -57,7 +60,7 @@ export function createApp(state) {
   function page() {
     const rows = channels().filter(visible).map((c) => {
       const best = health.working(c)[0];
-      return `<li><a href="/best/${escape(c.id)}">${escape(c.name)}</a> <small>${escape(best ? label(best.candidate, best.health) : "checked when opened")}</small></li>`;
+      return `<li><a href="/best/${escape(c.id)}">${escape(title(c))}</a> <small>${escape(best ? label(best.candidate, best.health, c) : "checked when opened")}</small></li>`;
     });
     return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>USA TV Next</title>
 <style>body{font:17px/1.5 system-ui;max-width:42rem;margin:2rem auto;padding:0 1rem;background:#14161a;color:#eee}a{color:#8cc4ff}small{color:#aaa;display:block}li{margin:.5rem 0}</style>

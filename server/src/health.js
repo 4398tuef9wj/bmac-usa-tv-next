@@ -44,9 +44,9 @@ export class Health {
   }
 
   /** Full test. Two callers asking for the same link share one test. */
-  test(url) {
+  test(url, options) {
     if (!this.inflight.has(url)) {
-      this.inflight.set(url, this.probeFn(url)
+      this.inflight.set(url, this.probeFn(url, options)
         .then((h) => this.record(url, h), (e) => this.record(url, null, e.message))
         .finally(() => this.inflight.delete(url)));
     }
@@ -56,7 +56,7 @@ export class Health {
   working(channel) {
     const all = channel.candidates
       .map((candidate) => ({ candidate, health: this.results.get(candidate.url) }))
-      .filter(({ health }) => health?.ok && speaksEnglish(health.audio))
+      .filter(({ health }) => health?.ok && !health.still && speaksEnglish(health.audio))
       .sort((a, b) => score(b.candidate, b.health) - score(a.candidate, a.health));
     // A link that is neither a confirmed US station nor labelled English is often a foreign edition.
     const sure = all.filter(({ candidate, health }) => candidate.verified || health.audio?.includes("en"));
@@ -73,7 +73,7 @@ export class Health {
     for (const candidate of channel.candidates.toSorted((a, b) => rank(b) - rank(a)).slice(0, config.tryMax)) {
       if (good >= config.keep) break;
       const result = await this.test(candidate.url);
-      if (result.ok && speaksEnglish(result.audio)) good++;
+      if (result.ok && !result.still && speaksEnglish(result.audio)) good++;
     }
     this.swept.set(channel.id, Date.now());
     return good;
@@ -84,8 +84,11 @@ export class Health {
     this.sweeping = true;
     try {
       const due = Date.now() - config.sweepHours * 3_600_000;
+      const soon = Date.now() - 30 * 60_000;
+      // A channel that only shows a waiting card may start any moment, like NFL RedZone on Sunday.
+      const waiting = (c) => !this.working(c).length && c.candidates.some((x) => this.results.get(x.url)?.still);
       const queue = [...channels.values()]
-        .filter((c) => (this.swept.get(c.id) ?? 0) < due)
+        .filter((c) => (this.swept.get(c.id) ?? 0) < (waiting(c) ? soon : due))
         .sort((a, b) => (this.swept.get(a.id) ?? 0) - (this.swept.get(b.id) ?? 0));
       let done = 0;
       await Promise.all(Array.from({ length: config.concurrency }, async () => {
@@ -115,6 +118,8 @@ export class Health {
     const fresh = Date.now() - config.freshSeconds * 1000;
     await Promise.all(known.map(async ({ candidate, health }) => {
       if (health.at > fresh) return;
+      // Local news feeds often sit on a "please wait" card during breaks, so look at the picture too.
+      if (channel.genre === "Local") return this.test(candidate.url, { patient: false });
       try {
         const now = await this.checkFn(candidate.url, { timeout: 4000 });
         this.record(candidate.url, { cors: now.cors, ms: now.ms });
