@@ -115,6 +115,15 @@ test("opening a channel drops a link that just died and finds a new one", async 
   assert.deepEqual((await health.live(c)).map((w) => w.candidate.url), ["https://b"]);
 });
 
+test("a dead channel is not searched again for every request", async () => {
+  let calls = 0;
+  const health = new Health({ file: await tmp(), probeFn: async () => { calls++; throw new Error("gone"); } });
+  const c = chan([cand("https://a")]);
+  await Promise.all([health.live(c), health.live(c)]);
+  await health.live(c);
+  assert.equal(calls, 1);
+});
+
 test("two viewers share one test", async () => {
   let calls = 0;
   const health = new Health({ file: await tmp(), probeFn: async () => { calls++; await new Promise((r) => setTimeout(r, 20)); return good; } });

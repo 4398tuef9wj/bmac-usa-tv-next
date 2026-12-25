@@ -12,6 +12,8 @@ export class Health {
     this.results = new Map(); // url -> { ok, at, fails, height, audio, ... }
     this.swept = new Map(); // channel id -> time of last sweep
     this.inflight = new Map();
+    this.opening = new Map(); // channel id -> check in progress
+    this.searched = new Map(); // channel id -> last search for a replacement
     this.sweeping = false;
   }
 
@@ -100,7 +102,15 @@ export class Health {
   }
 
   /** Links that were alive moments ago, best first. Rechecks quickly when a channel is opened. */
-  async live(channel) {
+  live(channel) {
+    // Many viewers opening one channel share one check.
+    if (!this.opening.has(channel.id)) {
+      this.opening.set(channel.id, this.#live(channel).finally(() => this.opening.delete(channel.id)));
+    }
+    return this.opening.get(channel.id);
+  }
+
+  async #live(channel) {
     const known = this.working(channel).slice(0, config.keep);
     const fresh = Date.now() - config.freshSeconds * 1000;
     await Promise.all(known.map(async ({ candidate, health }) => {
@@ -114,7 +124,9 @@ export class Health {
     }));
     const alive = this.working(channel).slice(0, config.keep);
     // Everything died, or the channel is new: look for a replacement now, but do not keep the viewer waiting.
-    if (!alive.length && channel.candidates.length) {
+    // At most one search per channel every five minutes, so repeated requests cannot keep the server busy.
+    if (!alive.length && channel.candidates.length && (this.searched.get(channel.id) ?? 0) < Date.now() - 300_000) {
+      this.searched.set(channel.id, Date.now());
       const search = this.sweepChannel(channel);
       await Promise.race([search, new Promise((r) => setTimeout(r, 12_000))]);
       return this.working(channel).slice(0, config.keep);
