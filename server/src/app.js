@@ -1,6 +1,7 @@
 import http from "node:http";
 import { config } from "./config.js";
 import { key } from "./channels.js";
+import { host, log } from "./log.js";
 import { isMain, label } from "./rank.js";
 
 const escape = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -11,7 +12,13 @@ export function createApp(state) {
   const visible = (channel) => health.working(channel).length > 0 || (!health.swept.has(channel.id) && channel.candidates.length > 0);
 
   async function streams(channel) {
-    return (await health.live(channel)).map(({ candidate, health: h }, i) => ({
+    const began = Date.now();
+    const live = await health.live(channel);
+    log(live.length ? "channel_opened" : "no_working_stream", {
+      channel: channel.id, links: live.length, tried: channel.candidates.length, ms: Date.now() - began,
+      best: live[0] && host(live[0].candidate.url), quality: live[0] && label(live[0].candidate, live[0].health, channel),
+    });
+    return live.map(({ candidate, health: h }, i) => ({
       name: i === 0 ? "⭐ Best Stream" : `Backup ${i}`,
       description: label(candidate, h, channel),
       url: candidate.url,
@@ -35,7 +42,7 @@ export function createApp(state) {
     return {
       id: "community.usa-tv-next.best-stream",
       version: "1.0.0",
-      name: "USA TV Next (Best Stream)",
+      name: config.name,
       description: "Live US TV in English. Links are tested on your own server and dead ones are hidden.",
       logo: "https://raw.githubusercontent.com/yowmamasita/usa-tv-next/main/public/logo.png",
       resources: ["catalog", "meta", "stream"], types: ["tv"], idPrefixes: ["ustv-"],
@@ -110,7 +117,10 @@ export function createApp(state) {
       res.end(req.method === "HEAD" ? undefined : out.html ?? JSON.stringify(out.json));
     } catch (error) {
       const bad = error instanceof URIError || error.code === "ERR_INVALID_URL";
-      if (!bad) console.error("request failed:", error.message);
+      if (!bad) {
+        console.error("request failed:", error.message);
+        log("error", { reason: String(error.message).replace(/https?:\S+/g, "").slice(0, 160) });
+      }
       res.writeHead(bad ? 400 : 500, { "content-type": "application/json" }).end(JSON.stringify({ error: bad ? "Bad request" : "Something went wrong" }));
     }
   });

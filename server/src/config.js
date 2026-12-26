@@ -11,6 +11,8 @@ const list = (name, fallback) => (process.env[name] ?? fallback).split(",").map(
 export const config = {
   root,
   port: num("PORT", 7010),
+  name: process.env.ADDON_NAME || "USA TV Next (Best Stream)",
+  log: process.env.PLAYBACK_LOG === "on",
   dataDir: process.env.DATA_DIR || path.join(root, "data"),
   // Where the daily-refreshed channel files come from. Empty = only the files in this repo.
   upstream: (process.env.UPSTREAM_BASE ?? "https://raw.githubusercontent.com/yowmamasita/usa-tv-next/main").replace(/\/$/, ""),
