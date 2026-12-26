@@ -1,7 +1,9 @@
+import fs from "node:fs";
 import http from "node:http";
 import { config } from "./config.js";
 import { key } from "./channels.js";
 import { host, log } from "./log.js";
+import { noAdsEntry, noAdsPlaylist } from "./noads/session.js";
 import { isMain, label } from "./rank.js";
 
 const escape = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -11,19 +13,42 @@ export function createApp(state) {
 
   const visible = (channel) => health.working(channel).length > 0 || (!health.swept.has(channel.id) && channel.candidates.length > 0);
 
-  async function streams(channel) {
+  const { noAds } = config;
+  const canHide = (channel) => noAds.on && !noAds.skipGenres.has(channel.genre) && !noAds.skipChannels.has(channel.name.toLowerCase());
+  // Only links the server can cut: H.264 in a playlist.
+  const cuttable = (list) => list.filter(({ health: h }) => h.type === "hls" && h.codec === "h264" && !h.separateAudio).map(({ candidate }) => ({ url: candidate.url }));
+
+  async function playNoAds(channel) {
+    const mode = noAds.ticker.has(channel.name.toLowerCase()) ? "ticker" : channel.genre === "Sports" ? "sports" : "logo";
+    const text = await noAdsPlaylist({ id: channel.id, mode }, async () => cuttable(await health.live(channel))).catch(() => null);
+    if (text) return { text, type: "application/vnd.apple.mpegurl" };
+    const [best] = await health.live(channel);
+    return best ? { location: best.candidate.url } : { status: 503, json: { error: "No working stream right now" } };
+  }
+
+  async function streams(channel, base) {
     const began = Date.now();
     const live = await health.live(channel);
     log(live.length ? "channel_opened" : "no_working_stream", {
       channel: channel.id, links: live.length, tried: channel.candidates.length, ms: Date.now() - began,
       best: live[0] && host(live[0].candidate.url), quality: live[0] && label(live[0].candidate, live[0].health, channel),
     });
-    return live.map(({ candidate, health: h }, i) => ({
+    const list = live.map(({ candidate, health: h }, i) => ({
       name: i === 0 ? "⭐ Best Stream" : `Backup ${i}`,
       description: label(candidate, h, channel),
       url: candidate.url,
       behaviorHints: { notWebReady: true },
     }));
+    const [clean] = live.filter((item) => cuttable([item]).length);
+    if (base && clean && canHide(channel)) {
+      list.unshift({
+        name: "⭐ Best Stream w/ No Commercials",
+        description: `${label(clean.candidate, clean.health, channel)} · Up to 45 s behind live`,
+        url: `${base}/noads/${encodeURIComponent(channel.id)}.m3u8`,
+        behaviorHints: { notWebReady: true },
+      });
+    }
+    return list;
   }
 
   // "ABC (Local News)" until a feed of the network itself works.
@@ -77,7 +102,7 @@ export function createApp(state) {
 
   const find = (id) => state.channels.get(id);
 
-  async function route(url) {
+  async function route(url, base) {
     const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
     const last = parts.length ? parts.length - 1 : 0;
     const file = (parts[last] ?? "").replace(/\.json$/, "");
@@ -93,12 +118,36 @@ export function createApp(state) {
       return { json: catalog(Object.fromEntries(new URLSearchParams(raw.replace(/\+/g, "%2B")))), age: 300 };
     }
     if (parts[0] === "meta" && parts[1] === "tv" && find(file)) return { json: { meta: preview(find(file)) }, age: 300 };
-    if (parts[0] === "stream" && parts[1] === "tv") return { json: { streams: find(file) ? await streams(find(file)) : [] } };
+    if (parts[0] === "stream" && parts[1] === "tv") return { json: { streams: find(file) ? await streams(find(file), base) : [] } };
     if (parts[0] === "best" && find(parts[1])) {
       const [best] = await streams(find(parts[1]));
       return best ? { location: best.url } : { status: 503, json: { error: "No working stream right now" } };
     }
+    if (noAds.on && parts[0] === "noads" && parts.length === 2) {
+      const channel = find(parts[1].replace(/\.m3u8$/, ""));
+      if (channel && canHide(channel)) return playNoAds(channel);
+    }
+    if (noAds.on && parts[0] === "noads" && parts.length === 3) {
+      const number = /^(\d{1,12})\.ts$/.exec(parts[2]);
+      const entry = number && noAdsEntry(parts[1], Number(number[1]));
+      if (entry) return { entry };
+    }
     return { status: 404, json: { error: "Not found" } };
+  }
+
+  function sendPart(req, res, entry) {
+    fs.stat(entry.file, (error, stat) => {
+      if (error) return res.writeHead(404).end();
+      const end = entry.end === null ? stat.size : entry.end;
+      const tables = entry.tables ?? Buffer.alloc(0);
+      res.writeHead(200, { "content-type": "video/mp2t", "cache-control": "public, max-age=120", "content-length": tables.length + end - entry.start });
+      if (req.method === "HEAD") return res.end();
+      if (tables.length) res.write(tables);
+      const file = fs.createReadStream(entry.file, { start: entry.start, end: end - 1 });
+      file.on("error", () => res.destroy());
+      res.on("close", () => file.destroy());
+      return file.pipe(res);
+    });
   }
 
   return http.createServer(async (req, res) => {
@@ -108,13 +157,15 @@ export function createApp(state) {
     if (req.method === "OPTIONS") return res.writeHead(204).end();
     if (req.method !== "GET" && req.method !== "HEAD") return res.writeHead(405).end();
     try {
-      const out = await route(new URL(req.url, "http://localhost"));
+      const base = noAds.url || (/^[\w.:-]+$/.test(req.headers.host ?? "") ? `http://${req.headers.host}` : "");
+      const out = await route(new URL(req.url, "http://localhost"), base);
+      if (out.entry) return sendPart(req, res, out.entry);
       if (out.location) return res.writeHead(302, { location: out.location, "cache-control": "no-store" }).end();
       res.writeHead(out.status ?? 200, {
-        "content-type": out.html ? "text/html; charset=utf-8" : "application/json; charset=utf-8",
+        "content-type": out.type ?? (out.html ? "text/html; charset=utf-8" : "application/json; charset=utf-8"),
         "cache-control": out.age ? `max-age=${out.age}` : "no-store",
       });
-      res.end(req.method === "HEAD" ? undefined : out.html ?? JSON.stringify(out.json));
+      res.end(req.method === "HEAD" ? undefined : out.text ?? out.html ?? JSON.stringify(out.json));
     } catch (error) {
       const bad = error instanceof URIError || error.code === "ERR_INVALID_URL";
       if (!bad) {

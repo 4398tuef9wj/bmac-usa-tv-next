@@ -6,6 +6,7 @@ links refreshed about once a day. This fork adds a small server that tests the l
 ## What is different
 
 - **⭐ Best Stream** is always the first choice, followed by up to four backups.
+- **⭐ Best Stream w/ No Commercials** (optional) covers ad breaks with a bouncing "Be right back" screen. See below.
 - **Dead links are hidden.** Each link must deliver a live playlist, picture and sound. It is checked again when you open a channel.
 - **Channels with nothing to play are hidden** until a link works again.
 - **English only.** Links labelled as another language are left out, and so is the Latino category (you can turn it back on).
@@ -41,11 +42,36 @@ private network. The first test of every channel takes a few minutes.
 
 `server/fixes.json` lists feeds that were wrong when checked on screen, and channels added to the original list.
 
+## No Commercials
+
+Off by default. `docker-compose.example.yml` shows how to turn it on; it needs the small `vision` container next to it.
+
+The server downloads the channel, stays up to 45 seconds behind it, and covers what it takes for a commercial break:
+
+1. **Break markers** in the stream, where a channel has them (TNT, TBS, truTV and some free channels). These are exact.
+2. **The station logo.** Networks take it off during ads. The server learns the logo by itself in the first minutes of a channel
+   and remembers it for the next time.
+3. **A small picture model** (CLIP ViT-B/32, on the CPU) for networks that keep a ticker on screen during ads, such as ESPN,
+   and until a logo is known.
+
+When unsure, it shows the channel. Expect a few seconds of ads, and now and then a wrongly covered moment. A film or a
+documentary on a ticker channel can be covered for some minutes until its logo is known. Nothing is offered for channels
+without ads (premium movies, PBS, TCM) or when no H.264 link works.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `NO_ADS` | off | `on` adds the No Commercials choice |
+| `NO_ADS_VISION_URL` | | Address of the `vision` container |
+| `PUBLIC_URL` | the address in the request | Address your players use, needed behind HTTPS |
+| `NO_ADS_MAX_CHANNELS` | `3` | Channels covered at the same time |
+| `NO_ADS_TICKER` | `ESPN,ESPNU,NFL Network` | Channels that keep a ticker on during ads |
+| `NO_ADS_SKIP_GENRES` / `NO_ADS_SKIP_CHANNELS` | `Premium` / PBS, TCM and others | Not offered here |
+
 Tests: `cd server && npm test` (Node 22 or newer).
 
 ## Good to know
 
-- Video goes from the source straight to your player, not through the server.
+- Video goes from the source straight to your player, except No Commercials, which goes through the server.
 - The links belong to third parties and can stop at any time. This project hosts no video. Check what you may watch where you live.
 - ABC, CBS and NBC often only have local news feeds.
 - The server refuses links that point to private network addresses.

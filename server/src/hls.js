@@ -23,18 +23,26 @@ export function parseMaster(text, base) {
 export function parseMedia(text, base) {
   const segments = [];
   let duration = 0;
+  let cue = null;
+  let discontinuity = false;
   let map = "";
   let key = null;
   let sequence = Number(/^#EXT-X-MEDIA-SEQUENCE:(\d+)/m.exec(text)?.[1] ?? 0);
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (line.startsWith("#EXTINF:")) duration = parseFloat(line.slice(8)) || 0;
+    else if (line === "#EXT-X-DISCONTINUITY") discontinuity = true;
+    else if (line.startsWith("#EXT-X-CUE-OUT-CONT")) cue = { type: "cont" };
+    else if (line.startsWith("#EXT-X-CUE-OUT")) cue = { type: "out", seconds: parseFloat(/[\d.]+/.exec(line.slice(14))?.[0]) || 0 };
+    else if (line.startsWith("#EXT-X-CUE-IN")) cue = { type: "in" };
     else if (line.startsWith("#EXT-X-MAP:")) map = attr(line, "URI") || "";
     else if (line.startsWith("#EXT-X-KEY:")) {
       key = attr(line, "METHOD") === "AES-128" ? { url: new URL(attr(line, "URI"), base).href, iv: attr(line, "IV") } : null;
     } else if (line && !line.startsWith("#")) {
-      segments.push({ url: new URL(line, base).href, duration, key, sequence: sequence++ });
+      segments.push({ url: new URL(line, base).href, duration, key, cue, discontinuity, sequence: sequence++ });
       duration = 0;
+      cue = null;
+      discontinuity = false;
     }
   }
   return {
@@ -45,7 +53,7 @@ export function parseMedia(text, base) {
   };
 }
 
-async function decrypt(body, { key, sequence }, options) {
+export async function decrypt(body, { key, sequence }, options) {
   const secret = (await get(key.url, options)).body;
   const iv = key.iv ? Buffer.from(key.iv.replace(/^0x/i, "").padStart(32, "0"), "hex") : Buffer.alloc(16);
   if (!key.iv) iv.writeUInt32BE(sequence, 12);

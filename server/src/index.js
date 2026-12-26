@@ -2,6 +2,7 @@ import { config } from "./config.js";
 import { loadChannels } from "./channels.js";
 import { Health } from "./health.js";
 import { createApp } from "./app.js";
+import { stopAll } from "./noads/session.js";
 
 const health = new Health();
 await health.load();
@@ -32,6 +33,7 @@ loop().catch(console.error);
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.on(signal, async () => {
     timers.forEach(clearInterval);
+    stopAll();
     server.close();
     await health.save().catch(() => {});
     process.exit(0);
