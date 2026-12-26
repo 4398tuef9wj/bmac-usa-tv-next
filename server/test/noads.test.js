@@ -103,7 +103,7 @@ const until = async (check, ms = 40000) => {
 test("a channel with marked ads plays with the ads covered", { timeout: 90000 }, async () => {
   const clip = path.join(tmp, "in");
   fs.mkdirSync(clip);
-  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25", "-f", "lavfi", "-i", "sine=r=48000", "-t", "80", "-c:v", "libx264", "-preset", "ultrafast", "-g", "50", "-c:a", "aac", "-f", "hls", "-hls_time", "4", "-hls_list_size", "0", "-hls_segment_filename", `${clip}/%d.ts`, `${clip}/x.m3u8`]);
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25", "-f", "lavfi", "-i", "sine=r=48000", "-t", "80", "-c:v", "libx264", "-preset", "ultrafast", "-g", "50", "-c:a", "aac", "-streamid", "0:481", "-streamid", "1:482", "-f", "hls", "-hls_time", "4", "-hls_list_size", "0", "-hls_segment_filename", `${clip}/%d.ts`, `${clip}/x.m3u8`]);
   const lines = Array.from({ length: 20 }, (_, i) => `${i === 4 ? "#EXT-X-CUE-OUT:32\n" : i === 12 ? "#EXT-X-CUE-IN\n" : ""}#EXTINF:4,\n${i}.ts`);
   const fake = async (url) => (url.endsWith(".ts")
     ? { url, body: fs.readFileSync(path.join(clip, url.split("/").pop())) }
@@ -116,6 +116,9 @@ test("a channel with marked ads plays with the ads covered", { timeout: 90000 },
     await until(() => session.published > 50);
     const kinds = [...(session.recent ?? []), ...session.entries].map((e) => e.kind).join(" ");
     assert.match(kinds, /cover/);
+    const cover = [...(session.recent ?? []), ...session.entries].find((e) => e.kind === "cover");
+    const tracks = (file) => execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=id,codec_type", "-of", "csv=p=0", file]).toString().trim();
+    assert.equal(tracks(cover.file), tracks(path.join(clip, "3.ts")), "same track numbers as the channel");
     assert.ok(Math.abs(session.hiddenS - 32) < 0.5 || session.hiddenS >= 20, `covered ${session.hiddenS}`);
     const text = session.playlist();
     assert.match(text, /#EXT-X-DISCONTINUITY/);

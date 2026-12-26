@@ -406,6 +406,8 @@ export class Session {
       '-filter_complex', filter, '-map', '[out]', ...(sound ? ['-map', `${soundInput}:a`] : []), '-t', length,
       '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-bf', '0', '-g', '60', '-threads', '1',
       ...(sound ? ['-c:a', 'aac', '-b:a', '64k'] : []),
+      // The channel's own track numbers: some players stop when they change.
+      ...(format.info.videoPid >= 32 ? ['-streamid', `0:${format.info.videoPid}`] : []), ...(sound && format.info.audioPid >= 32 ? ['-streamid', `1:${format.info.audioPid}`] : []),
       '-muxdelay', '0', '-muxpreload', '0', '-output_ts_offset', (pts / ts.CLOCK).toFixed(6), '-f', 'mpegts', file]);
     this.files.push({ file, until: null });
     return { file, record: this.files[this.files.length - 1] };
