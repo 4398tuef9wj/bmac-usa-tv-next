@@ -65,6 +65,7 @@ without ads (premium movies, PBS, TCM) or when no H.264 link works.
 | `PUBLIC_URL` | the address in the request | Address your players use, needed behind HTTPS |
 | `NO_ADS_MAX_CHANNELS` | `3` | Channels covered at the same time |
 | `NO_ADS_TICKER` | `ESPN,ESPNU,NFL Network` | Channels that keep a ticker on during ads |
+| `NO_ADS_MARKED` | `TNT,TBS,truTV` | Channels known to mark whole breaks, so nothing else is used. Others are recognised after their first long marked break |
 | `NO_ADS_SKIP_GENRES` / `NO_ADS_SKIP_CHANNELS` | `Premium` / PBS, TCM and others | Not offered here |
 
 Tests: `cd server && npm test` (Node 22 or newer).

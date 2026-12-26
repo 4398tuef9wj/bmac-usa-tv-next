@@ -13,9 +13,10 @@ function dark(gray) {
 /**
  * One picture's vote: above 0 commercial, below 0 programme, null no idea.
  *
+ * mode "marked": the playlist marks every break itself, so pictures have no say.
  * mode "ticker": networks that keep a news ticker on during ads (ESPN, NFL Network).
  *   The picture model decides; a logo that has proven to leave during ads overrules it.
- * mode "sports": the logo decides, but clear match pictures are never called an ad.
+ * mode "sports": the logo decides, but pictures that clearly are the programme are never called an ad.
  * mode "logo": the logo decides; the model alone is used until a logo is known.
  *
  * @param logo result of LogoSpotter.push
@@ -23,9 +24,10 @@ function dark(gray) {
  */
 export function vote(mode, logo, picture, gray) {
   const cut = dark(gray) || Boolean(picture && picture.general > 0);
+  if (mode === "marked") return { vote: -5, cut };
   if (mode === "ticker") return { vote: logo.sure ? -5 : picture ? picture.sport : null, cut };
   if (logo.present) return { vote: -5, cut };
-  if (picture && ((mode === "sports" && picture.sport < -2) || picture.general < CLEAR)) return { vote: -5, cut };
+  if (mode === "sports" && picture && (picture.sport < -2 || picture.general < CLEAR)) return { vote: -5, cut };
   if (logo.present === false) return { vote: 5, cut };
   if (!picture) return { vote: null, cut };
   return { vote: mode === "sports" ? Math.min(picture.sport, picture.general + 1) : picture.general, cut };

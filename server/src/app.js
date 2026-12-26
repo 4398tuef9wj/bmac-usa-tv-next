@@ -19,7 +19,7 @@ export function createApp(state) {
   const cuttable = (list) => list.filter(({ health: h }) => h.type === "hls" && h.codec === "h264" && !h.separateAudio).map(({ candidate }) => ({ url: candidate.url }));
 
   async function playNoAds(channel) {
-    const mode = noAds.ticker.has(channel.name.toLowerCase()) ? "ticker" : channel.genre === "Sports" ? "sports" : "logo";
+    const mode = noAds.marked.has(channel.name.toLowerCase()) ? "marked" : noAds.ticker.has(channel.name.toLowerCase()) ? "ticker" : channel.genre === "Sports" ? "sports" : "logo";
     const text = await noAdsPlaylist({ id: channel.id, mode }, async () => cuttable(await health.live(channel))).catch(() => null);
     if (text) return { text, type: "application/vnd.apple.mpegurl" };
     const [best] = await health.live(channel);
@@ -150,7 +150,7 @@ export function createApp(state) {
     });
   }
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     res.setHeader("access-control-allow-origin", "*");
     res.setHeader("access-control-allow-headers", "*");
     res.setHeader("x-content-type-options", "nosniff");
@@ -175,4 +175,7 @@ export function createApp(state) {
       res.writeHead(bad ? 400 : 500, { "content-type": "application/json" }).end(JSON.stringify({ error: bad ? "Bad request" : "Something went wrong" }));
     }
   });
+  // Players ask for the next piece on the same connection, up to ten seconds later.
+  server.keepAliveTimeout = 75_000;
+  return server;
 }

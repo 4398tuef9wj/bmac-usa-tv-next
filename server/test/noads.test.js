@@ -65,9 +65,9 @@ test("the logo is learned, missed during ads, and remembered", () => {
   again.doubt();
   assert.equal(again.push(picture(3, false), 2).present, null, "gone too long: claims nothing");
   assert.equal(again.push(picture(5, true), 4).present, true);
-  memory.save("c", "https://a.test/x", spotter.save());
-  assert.equal(memory.load("c", "https://a.test/x").length, 1);
-  assert.equal(memory.load("c", "https://b.test/x").length, 0, "another feed starts fresh");
+  memory.save("c", "https://a.test/x", { logos: spotter.save(), marked: false });
+  assert.equal(memory.load("c", "https://a.test/x").logos.length, 1);
+  assert.equal(memory.load("c", "https://b.test/x").logos.length, 0, "another feed starts fresh");
 });
 
 test("ticker channels trust the picture model, others the logo", () => {
@@ -77,6 +77,7 @@ test("ticker channels trust the picture model, others the logo", () => {
   assert.ok(vote("logo", { present: true }, { sport: 4, general: 1 }, gray).vote < 0);
   assert.ok(vote("logo", { present: false }, { sport: 4, general: -1 }, gray).vote > 0);
   assert.ok(vote("sports", { present: false }, { sport: -4, general: -2 }, gray).vote < 0);
+  assert.ok(vote("marked", { present: false }, { sport: 4, general: 2 }, gray).vote < 0);
   assert.equal(vote("logo", { present: null }, null, gray).vote, null);
 });
 
@@ -84,6 +85,10 @@ test("break markers in the playlist are followed", () => {
   const { segments } = parseMedia("#EXTM3U\n#EXTINF:6,\na.ts\n#EXT-X-CUE-OUT:12.0\n#EXTINF:6,\nb.ts\n#EXTINF:6,\nc.ts\n#EXTINF:6,\nd.ts\n#EXT-X-CUE-OUT-CONT:ElapsedTime=6,Duration=60\n#EXTINF:6,\ne.ts\n#EXT-X-CUE-IN\n#EXTINF:6,\nf.ts\n", "https://x.test/");
   const cues = new Cues();
   assert.deepEqual(segments.map((s) => cues.next(s)), [false, true, true, false, true, false]);
+  assert.equal(cues.complete, false, "short marks may be only a part of the break");
+  const whole = new Cues();
+  for (let i = 0; i < 20; i++) whole.next({ cue: { type: "cont" }, duration: 6 });
+  assert.equal(whole.complete, true);
   const stuck = new Cues();
   const seen = Array.from({ length: 100 }, () => stuck.next({ cue: { type: "cont" }, duration: 6 }));
   assert.equal(seen[10], true);

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { config } from "../config.js";
 
-// Learned station logos, one entry per feed. A feed is known by a hash: no links are stored.
+// Learned station logos and whether the feed marks its breaks, one entry per feed. A feed is known by a hash: no links are stored.
 const file = path.join(config.dataDir, "logos.json");
 const MAX_FEEDS = 300;
 const MAX_PIXELS = 1500;
@@ -18,14 +18,14 @@ function all() {
   return feeds;
 }
 
-export const load = (channel, url) => all().get(id(channel, url)) ?? [];
+export const load = (channel, url) => all().get(id(channel, url)) ?? { logos: [], marked: false };
 
-export function save(channel, url, logos) {
+export function save(channel, url, { logos, marked }) {
   const keep = logos.filter((logo) => logo.mask.length <= MAX_PIXELS);
-  if (!keep.length) return;
+  if (!keep.length && !marked) return;
   const key = id(channel, url);
   all().delete(key); // newest last
-  all().set(key, keep);
+  all().set(key, { logos: keep, marked: Boolean(marked) });
   while (feeds.size > MAX_FEEDS) feeds.delete(feeds.keys().next().value);
   try {
     fs.writeFileSync(`${file}.tmp`, JSON.stringify([...feeds]));

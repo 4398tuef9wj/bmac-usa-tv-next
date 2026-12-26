@@ -34,6 +34,8 @@ export const config = {
     url: (process.env.PUBLIC_URL ?? "").replace(/\/$/, ""), // address the players use, such as https://tv.example.com
     // These keep a ticker on screen during ads, so their logo says nothing.
     ticker: new Set(list("NO_ADS_TICKER", "ESPN,ESPNU,NFL Network").map((s) => s.toLowerCase())),
+    // These mark every break in the playlist. Others only mark some.
+    marked: new Set(list("NO_ADS_MARKED", "TNT,TBS,truTV").map((s) => s.toLowerCase())),
     // Nothing to hide here.
     skipGenres: new Set(list("NO_ADS_SKIP_GENRES", "Premium")),
     skipChannels: new Set(list("NO_ADS_SKIP_CHANNELS", "PBS,PBS Kids,TCM,QVC,C-SPAN").map((s) => s.toLowerCase())),

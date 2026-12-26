@@ -89,9 +89,11 @@ function bounce({ width, height }, length, at) {
   return { inputs, filter: `${filter}${below}format=yuv420p[out]` };
 }
 
+const COMPLETE_S = 100;        // a marked break this long: the feed marks whole breaks, not only one slot in them
+
 /** Turns the break markers of a playlist into "this segment is an ad". */
 export class Cues {
-  constructor() { this.on = false; this.left = 0; this.total = 0; }
+  constructor() { this.on = false; this.left = 0; this.total = 0; this.complete = false; }
 
   next({ cue, duration }) {
     if (cue?.type === "out") { this.on = true; this.left = cue.seconds || MAX_BREAK_S; } else if (cue?.type === "cont") {
@@ -101,6 +103,8 @@ export class Cues {
     if (!this.on) { this.total = 0; return false; }
     this.left -= duration;
     this.total += duration;
+    if (this.total >= COMPLETE_S && this.total <= MAX_BREAK_S) this.complete = true;
+    if (this.total > MAX_BREAK_S) this.complete = false;
     return this.total <= MAX_BREAK_S; // stuck markers mean nothing
   }
 }
@@ -172,7 +176,7 @@ export class Session {
   }
 
   remember() {
-    if (this.source && this.clock > 60) memory.save(this.channel.id, this.source.url, this.logo.save());
+    if (this.source && this.clock > 60) memory.save(this.channel.id, this.source.url, { logos: this.logo.save(), marked: this.cues.complete });
   }
 
   get active() { return !this.stopped && !this.failed; }
@@ -223,9 +227,11 @@ export class Session {
     this.breakNext = this.clock > 0;
     this.format = null;
     this.vote = null;
+    const known = memory.load(this.channel.id, next.url);
     this.cues = new Cues();
+    this.cues.complete = known.marked;
     this.judge.reset();
-    this.logo = new LogoSpotter(memory.load(this.channel.id, next.url));
+    this.logo = new LogoSpotter(known.logos);
     await this.poll();
   }
 
@@ -308,6 +314,8 @@ export class Session {
 
   async ingest(segment, data) {
     const cue = this.cues.next(segment);
+    if (this.cues.complete) this.mode = "marked";
+    else this.mode = this.channel.mode;
     const info = ts.parse(data);
     if (!info) throw new Error("not a plain H.264 stream");
     const file = path.join(this.dir, `s${crypto.randomBytes(6).toString("hex")}.ts`);
@@ -369,7 +377,7 @@ export class Session {
       asked.push(i);
       last = item.time;
     });
-    const scores = await vision.scores(asked.map((i) => pictures.subarray(i * vision.PICTURE_BYTES, (i + 1) * vision.PICTURE_BYTES)));
+    const scores = this.mode === "marked" ? null : await vision.scores(asked.map((i) => pictures.subarray(i * vision.PICTURE_BYTES, (i + 1) * vision.PICTURE_BYTES)));
     if (asked.length && !scores) { this.vote = null; return; }
     asked.forEach((i, n) => { looks[i].picture = scores[n]; });
     for (const item of looks) {
