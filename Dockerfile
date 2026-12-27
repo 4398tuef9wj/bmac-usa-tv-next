@@ -5,8 +5,11 @@ COPY --chown=node:node catalog ./catalog
 COPY --chown=node:node stream ./stream
 COPY --chown=node:node server/package.json server/package.json
 COPY --chown=node:node server/fixes.json server/fixes.json
-COPY --chown=node:node server/src server/src
 COPY --chown=node:node server/noads-images server/noads-images
+COPY --chown=node:node server/noads-cover server/noads-cover
+# The "Be right back" video. Takes about 10 minutes, once.
+RUN [ -f server/noads-cover/a44100-2.m4a ] || sh server/noads-images/render.sh server/noads-images server/noads-cover
+COPY --chown=node:node server/src server/src
 RUN mkdir -p /data && chown node:node /data
 USER node
 ENV NODE_ENV=production DATA_DIR=/data PORT=7010

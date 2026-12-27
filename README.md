@@ -6,7 +6,7 @@ links refreshed about once a day. This fork adds a small server that tests the l
 ## What is different
 
 - **⭐ Best Stream** is always the first choice, followed by up to four backups.
-- **⭐ Best Stream w/ No Commercials** (optional) covers ad breaks with a bouncing "Be right back" screen. See below.
+- **⭐ Best Stream w/ No Commercials** (optional) covers ad breaks with a bouncing "Be right back" screen and casual piano music. See below.
 - **Dead links are hidden.** Each link must deliver a live playlist, picture and sound. It is checked again when you open a channel.
 - **Channels with nothing to play are hidden** until a link works again.
 - **English only.** Links labelled as another language are left out, and so is the Latino category (you can turn it back on).
@@ -53,6 +53,11 @@ The server downloads the channel, stays up to 45 seconds behind it, and covers w
    and remembers it for the next time.
 3. **A small picture model** (CLIP ViT-B/32, on the CPU) for networks that keep a ticker on screen during ads, such as ESPN,
    and until a logo is known.
+
+The "Be right back" screen is a finished video, made once when the image is built (`server/noads-images/render.sh`, about
+10 minutes). During a break nothing is drawn or encoded: 2-second pieces are copied out of it, so it plays without
+stutter. The four piano tunes are original (`piano.py`), played with notes of the
+[Salamander Grand Piano](https://sfzinstruments.github.io/pianos/salamander) by Alexander Holm (CC BY 3.0).
 
 When unsure, it shows the channel. Expect a few seconds of ads, and now and then a wrongly covered moment. A film or a
 documentary on a ticker channel can be covered for some minutes until its logo is known. Nothing is offered for channels

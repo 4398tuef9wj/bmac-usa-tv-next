@@ -6,10 +6,12 @@ import path from "node:path";
 import test from "node:test";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "noads-"));
-Object.assign(process.env, { NO_ADS: "on", NO_ADS_DIR: tmp, DATA_DIR: tmp, PUBLIC_URL: "https://tv.test", NO_ADS_VISION_URL: "" });
+Object.assign(process.env, { NO_ADS: "on", NO_ADS_DIR: tmp, DATA_DIR: tmp, PUBLIC_URL: "https://tv.test", NO_ADS_VISION_URL: "", NO_ADS_COVER: path.join(tmp, "finished") });
 const { Judge, LOGO_BACK } = await import("../src/noads/judge.js");
 const { LogoSpotter, W, H } = await import("../src/noads/logo.js");
 const { vote } = await import("../src/noads/vote.js");
+const { CoverReel, pick, prepare, shift } = await import("../src/noads/cover.js");
+const { elapsed, parse } = await import("../src/noads/ts.js");
 const { Cues, Session } = await import("../src/noads/session.js");
 const { parseMedia } = await import("../src/hls.js");
 const { createApp } = await import("../src/app.js");
@@ -93,6 +95,38 @@ test("break markers in the playlist are followed", () => {
   const seen = Array.from({ length: 100 }, () => stuck.next({ cue: { type: "cont" }, duration: 6 }));
   assert.equal(seen[10], true);
   assert.equal(seen[99], false);
+});
+
+// A small stand-in for what render.sh makes.
+const coverDir = process.env.NO_ADS_COVER;
+fs.mkdirSync(coverDir, { recursive: true });
+execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30", "-t", "12", "-c:v", "libx264", "-preset", "ultrafast", "-bf", "0", "-g", "60", "-keyint_min", "60", "-sc_threshold", "0", path.join(coverDir, "p720f30.mp4")]);
+execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=r=48000", "-t", "12", "-ac", "2", "-c:a", "aac", path.join(coverDir, "a48000-2.m4a")]);
+
+test("the finished cover video plays without a seam, on the channel's clock and track numbers", async () => {
+  const format = { height: 720, fps: 29.97, rate: 48000, channels: 2, info: { videoPid: 481, audioPid: 482 } };
+  const video = await prepare(format, { from: coverDir, root: path.join(tmp, "x") });
+  assert.equal(video.pieces, 6);
+  const reel = new CoverReel(0);
+  const from = 2 ** 33 - 90000 * 3; // the clock wraps inside this break
+  const parts = [];
+  for (let i = 0; i < 6; i++) parts.push(await reel.next(video, from));
+  assert.deepEqual(parts.map((p) => p.seam), [true, false, false, false, false, false]);
+  assert.equal((await reel.next(video, 0)).seam, true, "starts over at the end");
+  parts.forEach((p, i) => {
+    const info = parse(p.data);
+    assert.deepEqual([info.videoPid, info.audioPid, info.keyframes.length], [481, 482, 1]);
+    assert.ok(Math.abs(elapsed(from, info.pts) - i * 2) < 0.001);
+  });
+  const file = path.join(tmp, "joined.ts");
+  fs.writeFileSync(file, Buffer.concat(parts.slice(0, 6).map((p) => shift(p.data, 90000 * 10))));
+  for (const [stream, step] of [["v", 3000], ["a", 1920]]) {
+    const times = execFileSync("ffprobe", ["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts", "-of", "csv=p=0", file]).toString().trim().split(/[,\s]+/).map(Number);
+    assert.ok(times.length > 300);
+    for (let i = 1; i < times.length; i++) assert.ok(Math.abs(times[i] - times[i - 1] - step) <= 1, `${stream} ${i}: ${times[i] - times[i - 1]}`);
+  }
+  assert.deepEqual(pick({ height: 1080, fps: 59.94, rate: 44100, channels: 1 }), { video: "p1080f60", audio: "a44100-1" });
+  assert.deepEqual(pick({ height: 480, fps: 60, rate: 0 }), { video: "p540f30", audio: null });
 });
 
 const until = async (check, ms = 40000) => {

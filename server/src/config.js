@@ -31,6 +31,7 @@ export const config = {
     max: Math.max(1, num("NO_ADS_MAX_CHANNELS", 3)), // channels at the same time
     vision: (process.env.NO_ADS_VISION_URL ?? "").replace(/\/$/, ""), // the picture model in vision/
     dir: process.env.NO_ADS_DIR || process.env.DATA_DIR || path.join(root, "data"),
+    cover: process.env.NO_ADS_COVER || path.join(root, "server", "noads-cover"), // made by noads-images/render.sh
     url: (process.env.PUBLIC_URL ?? "").replace(/\/$/, ""), // address the players use, such as https://tv.example.com
     // These keep a ticker on screen during ads, so their logo says nothing.
     ticker: new Set(list("NO_ADS_TICKER", "ESPN,ESPNU,NFL Network").map((s) => s.toLowerCase())),
