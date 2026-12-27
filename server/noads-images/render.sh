@@ -1,7 +1,7 @@
 #!/bin/sh
-# Renders the finished "Be right back" videos: the bouncing screen and the piano music, once,
+# Renders the finished "Be right back" videos: the bouncing screen, silent, once,
 # when the image is built. While a channel plays, pieces are only copied out of them.
-# Usage: render.sh <folder with bounce0-7.png and piano.opus> <output folder> [seconds]
+# Usage: render.sh <folder with bounce0-7.png> <output folder> [seconds]
 #
 # The logo moves exactly 3 pixels per picture at 1080p60, so it never stutters by rounding.
 # It crosses in 462 pictures and falls in 294: a perfect corner every 54 s, the first at 30 s.
@@ -25,6 +25,6 @@ ffmpeg -v error -y -f lavfi -t "$seconds" -i color=black:s=1920x1080:r=60 $image
   $(video p1080f60 60 4.2) $(video p1080f30 30 4.0) $(video p720f60 60 3.2) $(video p720f30 30 3.1) $(video p540f30 30 3.1)
 for rate in 48000 44100; do
   for channels in 1 2; do
-    ffmpeg -v error -y -i "$in/piano.opus" -t "$seconds" -ar $rate -ac $channels -c:a aac -b:a $((channels * 80))k "$out/a$rate-$channels.m4a"
+    ffmpeg -v error -y -f lavfi -t "$seconds" -i "anullsrc=r=$rate:cl=$([ $channels = 1 ] && echo mono || echo stereo)" -c:a aac -b:a 64k "$out/a$rate-$channels.m4a"
   done
 done

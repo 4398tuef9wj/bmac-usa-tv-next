@@ -4,14 +4,14 @@ import path from "node:path";
 import * as ts from "./ts.js";
 
 /**
- * The "Be right back" screen, as a finished video with piano music.
+ * The "Be right back" screen, as a finished, silent video.
  *
  * render.sh made it once, for the usual picture sizes and sound rates. For a channel the
  * best fit is split into 2 s pieces without encoding anything. A break copies pieces out of
- * it one after the other and only moves their clock, so picture and music never have a seam.
+ * it one after the other and only moves their clock, so picture and sound never have a seam.
  */
 const PIECE_S = 2;
-const TUNE_PIECES = 50;        // a new tune starts every 100 s, after a silence
+const START_PIECES = 50;       // breaks start at one of four places in the video, 100 s apart
 const PACKET = 188;
 const SIZES = [540, 720, 1080];
 
@@ -88,11 +88,11 @@ function prepare(format, { from, root }) {
 
 /** Plays through the finished video during one break. */
 class CoverReel {
-  constructor(tune = Math.floor(Math.random() * 4)) { this.tune = tune; this.at = null; }
+  constructor(place = Math.floor(Math.random() * 4)) { this.place = place; this.at = null; }
 
-  /** The channel is back: the next break starts with the next tune. */
+  /** The channel is back: the next break starts at the next place. */
   stop() {
-    if (this.at !== null) this.tune += 1;
+    if (this.at !== null) this.place += 1;
     this.at = null;
   }
 
@@ -101,7 +101,7 @@ class CoverReel {
     let seam = false;
     if (this.at === null || this.key !== video.key) {
       seam = true;
-      if (this.at === null) this.at = (this.tune * TUNE_PIECES) % video.pieces;
+      if (this.at === null) this.at = (this.place * START_PIECES) % video.pieces;
       this.key = video.key;
       this.clock = pts;
     } else if (this.at >= video.pieces) { seam = true; this.at = 0; }
